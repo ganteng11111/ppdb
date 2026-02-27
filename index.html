@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Invoice - ZAADSTORE</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
+                    colors: {
+                        sidebar: '#0f172a',
+                        accent: '#4f46e5', 
+                        success: '#10b981',
+                        danger: '#ef4444'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #f1f5f9; }
+        
+        /* Layout Invoice A4 - Presisi */
+        .page-container {
+            width: 210mm;
+            min-height: 297mm;
+            margin: 40px auto;
+            background: white;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+            display: flex;
+            position: relative;
+        }
+
+        /* Styling Input agar menyatu dengan kertas */
+        .input-dark {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: white;
+            padding: 8px 10px;
+            border-radius: 6px;
+            width: 100%;
+            font-size: 14px;
+            resize: none; 
+            overflow: hidden;
+            font-family: inherit;
+        }
+        .input-dark:focus { background: rgba(255,255,255,0.15); outline: none; }
+        
+        .input-table {
+            background: transparent;
+            border-bottom: 1px dashed #cbd5e1;
+            width: 100%;
+            resize: none;
+            overflow: hidden;
+            line-height: 1.4;
+            min-height: 28px;
+            font-family: inherit;
+            padding: 2px 0;
+        }
+        .input-table:focus { border-bottom: 1px solid #4f46e5; outline: none; }
+
+        .input-header {
+            background: transparent;
+            text-align: right;
+            border: 1px dashed transparent;
+            width: 100%;
+            font-family: inherit;
+        }
+        .input-header:hover { border-bottom: 1px dashed #cbd5e1; }
+
+        /* Khusus Print & HTML2Canvas */
+        @media print {
+            body { background: none; -webkit-print-color-adjust: exact; }
+            .page-container { margin: 0; width: 100%; height: 100%; box-shadow: none; transform: none !important; }
+            .no-print { display: none !important; }
+            .sidebar-area { background-color: #0f172a !important; color: white !important; }
+            .bank-input { color: white !important; }
+            #dashboard-view { display: none !important; } 
+            #editor-view { display: block !important; padding: 0 !important; }
+            textarea { border: none !important; resize: none !important; }
+            
+            /* Sembunyikan elemen placeholder saat print jika kosong */
+            ::placeholder { color: transparent; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="min-h-screen">
+        
+        <div class="no-print bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center sticky top-0 z-50 shadow-sm">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 bg-sidebar rounded-full flex items-center justify-center text-white font-bold">Z</div>
+                <h1 class="font-bold text-slate-800 text-lg">ZAADSTORE Admin</h1>
+            </div>
+            
+            <div class="flex gap-3">
+                <button v-if="currentView === 'editor'" @click="currentView = 'dashboard'" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium text-sm transition">
+                    &larr; Kembali
+                </button>
+                <button v-if="currentView === 'dashboard'" @click="createNew" class="px-4 py-2 bg-accent hover:bg-indigo-700 text-white rounded-lg font-bold text-sm transition flex items-center gap-2 shadow-lg hover:shadow-xl">
+                    + Buat Baru
+                </button>
+                <button v-if="currentView === 'editor'" @click="saveInvoice" class="px-4 py-2 bg-success hover:bg-green-600 text-white rounded-lg font-bold text-sm transition flex items-center gap-2 shadow-lg">
+                    💾 Simpan Data
+                </button>
+            </div>
+        </div>
+
+        <div v-if="currentView === 'dashboard'" id="dashboard-view" class="max-w-6xl mx-auto p-6 md:p-10 fade-in">
+            <div class="bg-white rounded-2xl shadow-xl overflow-hidden border border-gray-100">
+                <div class="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-800">Rekapan Invoice</h2>
+                        <p class="text-sm text-slate-500">History invoice yang telah dibuat</p>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs text-slate-400 font-bold uppercase tracking-wider">Total Pendapatan</span>
+                        <p class="text-2xl font-bold text-success">{{ formatCurrency(grandTotalRevenue) }}</p>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600 text-xs uppercase tracking-wider">
+                                <th class="p-4 font-bold border-b">No. Invoice</th>
+                                <th class="p-4 font-bold border-b">Klien</th>
+                                <th class="p-4 font-bold border-b">Tanggal</th>
+                                <th class="p-4 font-bold border-b text-right">Total</th>
+                                <th class="p-4 font-bold border-b text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="text-sm text-slate-700 divide-y divide-gray-100">
+                            <tr v-if="invoiceList.length === 0">
+                                <td colspan="5" class="p-8 text-center text-gray-400 italic">Belum ada data. Klik "Buat Baru".</td>
+                            </tr>
+                            <tr v-for="(inv, index) in invoiceList" :key="index" class="hover:bg-indigo-50/30 transition">
+                                <td class="p-4 font-mono font-bold text-accent">{{ inv.number }}</td>
+                                <td class="p-4 font-medium">{{ inv.clientName || '-' }}</td>
+                                <td class="p-4 text-slate-500">{{ formatDate(inv.date) }}</td>
+                                <td class="p-4 text-right font-bold text-slate-800">{{ formatCurrency(calculateTotal(inv)) }}</td>
+                                <td class="p-4 text-center flex justify-center gap-2">
+                                    <button @click="editInvoice(index)" class="p-2 text-indigo-600 hover:bg-indigo-100 rounded-lg" title="Edit">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                                    </button>
+                                    <button @click="deleteInvoice(index)" class="p-2 text-red-500 hover:bg-red-100 rounded-lg" title="Hapus">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                    </button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div v-show="currentView === 'editor'" id="editor-view" class="fade-in pb-20">
+            
+            <div class="no-print fixed bottom-6 right-6 z-50 flex flex-col gap-2">
+                <button @click="downloadJPG" class="bg-sidebar hover:bg-slate-800 text-white p-4 rounded-full shadow-xl transition flex items-center justify-center tooltip" title="Simpan sebagai JPG">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                </button>
+                <button @click="printPDF" class="bg-accent hover:bg-indigo-700 text-white p-4 rounded-full shadow-xl transition flex items-center justify-center tooltip" title="Print PDF">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                </button>
+            </div>
+
+            <div id="invoice-area" class="page-container font-sans transform scale-90 md:scale-100 origin-top">
+                
+                <div class="sidebar-area w-[38%] bg-slate-900 text-white p-8 flex flex-col justify-between h-full relative z-0">
+                    <div class="absolute top-0 left-0 w-full h-96 bg-gradient-to-b from-indigo-900/40 to-transparent pointer-events-none -z-10"></div>
+                    <div>
+                        <div class="mb-12 flex flex-col items-center text-center relative z-10">
+                            <div class="w-24 h-24 rounded-full p-1 bg-white/10 backdrop-blur-sm mb-4 border border-white/20 shadow-xl">
+                                <img src="https://i.postimg.cc/1Rqm6mNb/logo-zaad-store-100-x-100.jpg" class="w-full h-full rounded-full object-cover">
+                            </div>
+                            <h2 class="text-2xl font-bold tracking-widest text-white">ZAADSTORE</h2>
+                            <p class="text-indigo-300 text-[10px] uppercase tracking-[0.3em] mt-1 font-semibold">Official Invoice</p>
+                        </div>
+                        
+                        <div class="mb-8 relative z-10">
+                            <label class="text-[10px] text-indigo-400 font-bold uppercase tracking-wider mb-2 block">Diterbitkan Oleh</label>
+                            <textarea v-model="invoice.senderAddress" rows="3" class="input-dark text-sm leading-relaxed" placeholder="Alamat toko..."></textarea>
+                        </div>
+                        
+                        <div class="mb-8 relative z-10">
+                            <label class="text-[10px] text-indigo-400 font-bold uppercase tracking-wider mb-2 block">Ditagihkan Kepada</label>
+                            <input v-model="invoice.clientName" class="input-dark font-bold text-base mb-2 border-l-4 border-indigo-500" placeholder="Nama Klien / Perusahaan">
+                            <textarea v-model="invoice.clientAddress" rows="3" class="input-dark text-sm leading-relaxed" placeholder="Alamat lengkap klien..."></textarea>
+                        </div>
+                    </div>
+                    
+                    <div class="relative z-10 mt-auto">
+                        <label class="text-[10px] text-indigo-300 font-bold uppercase tracking-wider mb-3 block">METODE PEMBAYARAN</label>
+                        <div class="space-y-4">
+                            <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700/50 flex flex-col gap-1 shadow-lg">
+                                <div class="flex items-center gap-3 mb-1">
+                                    <div class="w-10 h-6 bg-white rounded flex items-center justify-center shrink-0">
+                                        <img src="https://upload.wikimedia.org/wikipedia/commons/5/5c/Bank_Central_Asia.svg" alt="BCA" class="w-8">
+                                    </div>
+                                    <span class="text-xs font-bold text-indigo-200">BCA</span>
+                                </div>
+                                <input v-model="invoice.bankBCA" class="bg-transparent border-none text-white text-lg font-mono w-full focus:outline-none p-0 tracking-wide font-bold" placeholder="No. Rekening">
+                                <p class="text-[10px] text-slate-400 uppercase tracking-wider">an STEOFANDI FIZARI</p>
+                            </div>
+                            <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700/50 flex flex-col gap-1 shadow-lg">
+                                <div class="flex items-center gap-3 mb-1">
+                                    <div class="w-10 h-6 bg-white rounded flex items-center justify-center shrink-0">
+                                        <img src="https://upload.wikimedia.org/wikipedia/commons/6/68/BANK_BRI_logo.svg" alt="BRI" class="w-8">
+                                    </div>
+                                    <span class="text-xs font-bold text-indigo-200">BRI</span>
+                                </div>
+                                <input v-model="invoice.bankBRI" class="bg-transparent border-none text-white text-lg font-mono w-full focus:outline-none p-0 tracking-wide font-bold" placeholder="No. Rekening">
+                                <p class="text-[10px] text-slate-400 uppercase tracking-wider">an STEOFANDI FIZARI</p>
+                            </div>
+                        </div>
+                        <div class="mt-8 pt-6 border-t border-slate-700/50 text-center"><p class="text-[10px] text-slate-500 font-medium">Terima kasih atas kepercayaan Anda.</p></div>
+                    </div>
+                </div>
+
+                <div class="w-[62%] p-10 flex flex-col h-full relative">
+                    <div class="flex justify-between items-start mb-10">
+                        <div>
+                            <h1 class="text-5xl font-extrabold text-slate-800 tracking-tight">INVOICE</h1>
+                            <p class="text-slate-500 mt-1 font-medium text-sm">Bukti Pembayaran Sah</p>
+                        </div>
+                        <div class="text-right w-72"> 
+                            <div class="mb-3">
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">NO. REF</span>
+                                <input v-model="invoice.number" class="input-header text-xl font-bold text-slate-700 font-mono tracking-tight" type="text">
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">TANGGAL</span>
+                                <input v-model="invoice.date" class="input-header text-sm font-medium text-slate-600" type="date">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex-grow">
+                        <table class="w-full">
+                            <thead>
+                                <tr class="text-left border-b-2 border-slate-800">
+                                    <th class="py-3 text-[11px] font-black text-slate-800 uppercase tracking-wider w-[45%]">Deskripsi Item</th>
+                                    <th class="py-3 text-center text-[11px] font-black text-slate-800 uppercase tracking-wider w-[15%]">Qty</th>
+                                    <th class="py-3 text-right text-[11px] font-black text-slate-800 uppercase tracking-wider w-[20%]">Harga (Rp)</th>
+                                    <th class="py-3 text-right text-[11px] font-black text-slate-800 uppercase tracking-wider w-[20%]">Total</th>
+                                    <th class="w-8 no-print" data-html2canvas-ignore="true"></th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-sm">
+                                <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-gray-100 group hover:bg-slate-50 transition">
+                                    <td class="py-3 pr-2 align-top">
+                                        <textarea v-model="item.description" rows="1" oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'" class="input-table font-medium text-slate-700" placeholder="Deskripsi..."></textarea>
+                                    </td>
+                                    <td class="py-3 px-1 align-top"><input v-model="item.qty" type="number" class="input-table text-center" min="1"></td>
+                                    <td class="py-3 px-1 align-top"><input v-model="item.rate" type="number" class="input-table text-right" min="0"></td>
+                                    <td class="py-3 pl-2 text-right font-bold text-slate-700 align-top pt-2">{{ formatCurrency(item.qty * item.rate) }}</td>
+                                    
+                                    <td class="text-center no-print align-top pt-2" data-html2canvas-ignore="true">
+                                        <button @click="removeItem(index)" class="text-red-300 hover:text-red-600 font-bold opacity-0 group-hover:opacity-100 transition text-lg">&times;</button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        
+                        <button @click="addItem" class="no-print mt-4 flex items-center gap-2 text-xs font-bold text-accent hover:text-indigo-800 transition" data-html2canvas-ignore="true">
+                            <span class="w-5 h-5 bg-indigo-100 rounded-full flex items-center justify-center text-lg leading-none pt-0.5">+</span>
+                            Tambah Item
+                        </button>
+                    </div>
+
+                    <div class="mt-8">
+                        <div class="flex justify-end">
+                            <div class="w-72">
+                                <div class="flex justify-between py-2 text-slate-500 text-sm"><span>Subtotal</span><span class="font-semibold text-slate-800">{{ formatCurrency(subtotal) }}</span></div>
+                                <div class="flex justify-between items-center py-2 text-slate-500 text-sm border-b border-dashed border-slate-300 mb-2">
+                                    <div class="flex items-center gap-2"><span>Pajak / Fee</span><input v-model="invoice.taxRate" type="number" class="w-10 text-center bg-gray-100 rounded text-xs no-print border border-gray-200" placeholder="%"><span class="hidden print:inline text-xs">({{ invoice.taxRate }}%)</span></div>
+                                    <span class="font-semibold text-slate-800">{{ formatCurrency(taxAmount) }}</span>
+                                </div>
+                                <div class="bg-slate-900 text-white p-5 rounded-xl flex justify-between items-center shadow-2xl mt-4 relative overflow-hidden">
+                                    <div class="absolute right-0 top-0 w-20 h-20 bg-white/5 rounded-bl-full pointer-events-none"></div>
+                                    <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Total Tagihan</span>
+                                    <span class="text-xl font-bold">{{ formatCurrency(total) }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-12 flex justify-end">
+                        <div class="text-center w-40 relative">
+                            <div class="h-24 mb-2 flex items-end justify-center"><p class="text-[10px] text-gray-300 italic select-none absolute bottom-4">(Tanda Tangan)</p></div>
+                            <p class="text-xs font-bold text-slate-800 border-t-2 border-slate-200 pt-3">{{ invoice.senderName }}</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+
+        createApp({
+            data() {
+                return {
+                    currentView: 'dashboard',
+                    invoiceList: [],
+                    editingIndex: -1,
+                    invoice: {
+                        id: Date.now(),
+                        number: '',
+                        date: new Date().toISOString().slice(0,10),
+                        senderName: 'ZAADSTORE',
+                        senderAddress: 'www.zaadstore.my.id',
+                        clientName: '',
+                        clientAddress: '',
+                        taxRate: 0,
+                        items: [{ description: 'Jasa Video', qty: 1, rate: 350000 }],
+                        bankBCA: '0291770141',
+                        bankBRI: '386001020926536'
+                    }
+                }
+            },
+            mounted() {
+                if (localStorage.getItem('zaadstoreInvoicesDB')) {
+                    this.invoiceList = JSON.parse(localStorage.getItem('zaadstoreInvoicesDB'));
+                }
+            },
+            watch: {
+                invoiceList: {
+                    handler(newVal) {
+                        localStorage.setItem('zaadstoreInvoicesDB', JSON.stringify(newVal));
+                    },
+                    deep: true
+                }
+            },
+            computed: {
+                subtotal() { return this.invoice.items.reduce((s, i) => s + (i.qty * i.rate), 0); },
+                taxAmount() { return this.subtotal * (this.invoice.taxRate / 100); },
+                total() { return this.subtotal + this.taxAmount; },
+                grandTotalRevenue() {
+                    return this.invoiceList.reduce((acc, inv) => {
+                        return acc + this.calculateTotal(inv);
+                    }, 0);
+                }
+            },
+            methods: {
+                addItem() { this.invoice.items.push({ description: '', qty: 1, rate: 0 }); },
+                removeItem(i) { if(this.invoice.items.length > 1) this.invoice.items.splice(i, 1); },
+                
+                // GENERATE ZD-TANGGAL-URUT
+                generateInvoiceNumber() {
+                    const today = new Date();
+                    const d = String(today.getDate()).padStart(2, '0');
+                    const m = String(today.getMonth() + 1).padStart(2, '0');
+                    const y = today.getFullYear();
+                    const dateStr = `${d}${m}${y}`; 
+                    const prefix = `ZD-${dateStr}-`;
+                    
+                    let lastSeq = 0;
+                    this.invoiceList.forEach(inv => {
+                        if (inv.number && inv.number.startsWith(prefix)) {
+                            const parts = inv.number.split('-');
+                            const seq = parseInt(parts[2]); 
+                            if (!isNaN(seq) && seq > lastSeq) {
+                                lastSeq = seq;
+                            }
+                        }
+                    });
+
+                    const nextSeq = String(lastSeq + 1).padStart(2, '0');
+                    return `${prefix}${nextSeq}`;
+                },
+
+                // AUTO-FILL DATA TERAKHIR
+                createNew() {
+                    // Ambil data default
+                    let lastData = {
+                        senderName: 'ZAADSTORE',
+                        senderAddress: 'www.zaadstore.my.id',
+                        bankBCA: '0291770141',
+                        bankBRI: '386001020926536'
+                    };
+
+                    // Timpa dengan data terakhir jika ada
+                    if (this.invoiceList.length > 0) {
+                        const latest = this.invoiceList[0]; 
+                        lastData.senderName = latest.senderName;
+                        lastData.senderAddress = latest.senderAddress;
+                        lastData.bankBCA = latest.bankBCA;
+                        lastData.bankBRI = latest.bankBRI;
+                    }
+
+                    this.editingIndex = -1;
+                    this.invoice = {
+                        id: Date.now(),
+                        number: this.generateInvoiceNumber(),
+                        date: new Date().toISOString().slice(0,10),
+                        
+                        // Isi Otomatis
+                        senderName: lastData.senderName,
+                        senderAddress: lastData.senderAddress,
+                        bankBCA: lastData.bankBCA,
+                        bankBRI: lastData.bankBRI,
+
+                        // Reset
+                        clientName: '',
+                        clientAddress: '',
+                        taxRate: 0,
+                        items: [{ description: '', qty: 1, rate: 0 }],
+                    };
+                    this.currentView = 'editor';
+                },
+                saveInvoice() {
+                    if (this.editingIndex > -1) {
+                        this.invoiceList[this.editingIndex] = JSON.parse(JSON.stringify(this.invoice));
+                        alert('Invoice Berhasil Diupdate!');
+                    } else {
+                        this.invoiceList.unshift(JSON.parse(JSON.stringify(this.invoice)));
+                        alert('Invoice Baru Berhasil Disimpan!');
+                    }
+                    this.currentView = 'dashboard';
+                },
+                editInvoice(index) {
+                    this.editingIndex = index;
+                    this.invoice = JSON.parse(JSON.stringify(this.invoiceList[index]));
+                    this.currentView = 'editor';
+                },
+                deleteInvoice(index) {
+                    if(confirm("Yakin ingin menghapus?")) {
+                        this.invoiceList.splice(index, 1);
+                    }
+                },
+                calculateTotal(inv) {
+                    const sub = inv.items.reduce((s, i) => s + (i.qty * i.rate), 0);
+                    return sub + (sub * (inv.taxRate / 100));
+                },
+                formatCurrency(val) { return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val); },
+                formatDate(dateString) {
+                    const options = { year: 'numeric', month: 'long', day: 'numeric' };
+                    return new Date(dateString).toLocaleDateString('id-ID', options);
+                },
+                printPDF() { window.print(); },
+                
+                // DOWNLOAD JPG (FIX SCALE)
+                downloadJPG() {
+                    const element = document.getElementById('invoice-area');
+                    // Hapus scale agar resolusi penuh
+                    element.classList.remove('scale-90', 'md:scale-100');
+                    
+                    html2canvas(element, { 
+                        scale: 2, // Resolusi tinggi
+                        useCORS: true, 
+                        backgroundColor: null,
+                        ignoreElements: (node) => {
+                            // Abaikan tombol + dan x
+                            return node.hasAttribute && node.hasAttribute('data-html2canvas-ignore');
+                        }
+                    }).then(canvas => {
+                        // Kembalikan scale agar tampilan UI normal kembali
+                        element.classList.add('scale-90', 'md:scale-100');
+                        
+                        const link = document.createElement('a');
+                        link.download = `ZAADSTORE-${this.invoice.number}.jpg`;
+                        link.href = canvas.toDataURL("image/jpeg", 0.9);
+                        link.click();
+                    });
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
